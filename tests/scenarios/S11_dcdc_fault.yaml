@@ -1,0 +1,73 @@
+# S11 - DC-DC fault while driving
+# Expectations come from FSM sections 5 and 6, never from running the model.
+
+id: S11
+title: DC-DC fault while driving
+origin: [FMEA EXT-09, FMEA EXT-10, FMEA EXT-11, FSM 5.1, FSM 5.2, FSM 6]
+description: >
+  A DC-DC converter fails while driving. The Power Manager enters FAULT and
+  cuts the 12 V in the same sample; the Safety Supervisor disarms on the next
+  sample, because it sees the power state one sample late. While the fault
+  persists each POWER_ON re-enables the branch for one sample only (no
+  permanent lock-out, no automatic retry). Once the fault clears, the branch
+  is re-enabled only by the operator POWER_ON, then a new ARM is needed.
+
+steps:
+  - name: start-up with full health
+    set: {health: [NUCLEO, PILOT, NAV, AUTONOMY, STATION], leak: false, power_feedback: "OFF"}
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "OFF", power_state: "OFF"}
+    within: 1
+
+  - name: operator powers on the 12 V
+    note: Normally-off branch - the 12 V are enabled only by POWER_ON.
+    command: POWER_ON
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: ARM
+    command: ARM
+    expect: {safety_state: TELEOPERATED}
+
+  - name: DC-DC fault
+    note: >
+      Power ON to FAULT (transition 3), 12 V cut in the same sample. The Safety
+      Supervisor still sees ON through the composition delay, so it stays
+      TELEOPERATED.
+    set: {power_feedback: "FAULT"}
+    expect: {safety_state: TELEOPERATED, power_enable: "OFF", power_state: "FAULT"}
+
+  - name: Safety Supervisor disarms
+    note: Next sample, power_state is not ON, so DISARMED (transition 7).
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "OFF", power_state: "FAULT"}
+
+  - name: POWER_ON with the fault still present
+    note: FAULT to ON even with the fault still reported (FSM 5.2, power_feedback contract).
+    command: POWER_ON
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: the fault trips the protection again
+    note: Next sample ON to FAULT; no new attempt without a command.
+    hold: 3
+    expect: {safety_state: DISARMED, power_enable: "OFF", power_state: "FAULT"}
+
+  - name: fault clears
+    note: FAULT is latched, there is no automatic power-on (FSM 5.2).
+    set: {power_feedback: "OFF"}
+    hold: 3
+    expect: {safety_state: DISARMED, power_enable: "OFF", power_state: "FAULT"}
+
+  - name: ARM with the power in FAULT
+    note: Arming requires power_state = ON.
+    command: ARM
+    expect: {safety_state: DISARMED}
+
+  - name: operator re-enables the branch
+    note: FAULT to ON with POWER_ON (transition 6).
+    command: POWER_ON
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: new ARM
+    note: One sample after POWER_ON the Safety Supervisor sees ON.
+    command: ARM
+    expect: {safety_state: TELEOPERATED}

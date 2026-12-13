@@ -1,0 +1,69 @@
+# S02 - Start-up without the Nucleo
+# Expectations come from FSM sections 3, 4.2 and 5.1, never from running the model.
+
+id: S02
+title: Start-up without the Nucleo
+origin: [FSM 3, FSM 4.2, FSM 5.1]
+description: >
+  The Nucleo (low-level board) does not answer at start-up. Without the core
+  the supervisor does not leave INIT and refuses ARM, even with pilot and
+  navigation available. POWER_ON is ignored too, because switching the 12 V
+  branch on needs NORMAL and the core. The power node does not
+  answer either (power_feedback NONE): the Power Manager waits in INIT, also
+  after the Safety Supervisor reaches DISARMED, because switching off on a
+  missing message is not allowed, and POWER_ON has no effect there.
+  When the power node answers with the line off, the Power Manager goes to
+  OFF; the operator powers on the 12 V and arms.
+
+steps:
+  - name: start-up without NUCLEO and without the power node
+    note: >
+      PILOT and NAV are present but the core is missing (MASK_CORE =
+      NUCLEO). No message from the power node: feedback NONE.
+    set: {health: [PILOT, NAV], leak: false, power_feedback: NONE}
+    hold: 3
+    expect: {safety_state: INIT, power_enable: "NONE", power_state: "INIT"}
+
+  - name: POWER_ON in INIT
+    note: The permissive is WAIT in INIT, so POWER_ON has no effect.
+    command: POWER_ON
+    hold: 2
+    expect: {safety_state: INIT, power_enable: "NONE", power_state: "INIT"}
+
+  - name: ARM without NUCLEO
+    note: ARM is not handled in INIT.
+    command: ARM
+    expect: {safety_state: INIT, power_enable: "NONE"}
+
+  - name: NUCLEO becomes available
+    note: >
+      Core complete, so DISARMED in the same sample and the permissive is ALLOW.
+      With feedback NONE the Power Manager stays in INIT: the line is
+      not touched and the permissive alone never switches on.
+    set: {health: [NUCLEO, PILOT, NAV]}
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "NONE", power_state: "INIT"}
+
+  - name: ARM with the Power Manager in INIT
+    note: Arming requires power_state = ON.
+    command: ARM
+    expect: {safety_state: DISARMED, power_enable: "NONE", power_state: "INIT"}
+
+  - name: POWER_ON without feedback
+    note: No effect in INIT, the line state is unknown.
+    command: POWER_ON
+    expect: {safety_state: DISARMED, power_enable: "NONE", power_state: "INIT"}
+
+  - name: the power node answers with the line off
+    note: INIT to OFF with the run permissive and the line reported off.
+    set: {power_feedback: "OFF"}
+    expect: {safety_state: DISARMED, power_enable: "OFF", power_state: "OFF"}
+
+  - name: operator powers on the 12 V
+    note: OFF to ON with POWER_ON and the run permissive.
+    command: POWER_ON
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: ARM
+    command: ARM
+    expect: {safety_state: TELEOPERATED, power_enable: "ON"}

@@ -1,0 +1,42 @@
+# S07 - Pilot loss
+# Expectations come from FSM section 4.2 and FMEA ROS-28, never from running the model.
+
+id: S07
+title: Pilot loss
+origin: [FMEA ROS-28, FSM 4.2]
+description: >
+  The pilot channel (joystick or surface link) is lost during manual driving.
+  The vehicle goes to DISARMED, i.e. neutral thrust; when the pilot comes back
+  it stays DISARMED and needs a new ARM: thrust never resumes automatically.
+
+steps:
+  - name: start-up with full health
+    set: {health: [NUCLEO, PILOT, NAV, AUTONOMY, STATION], leak: false, power_feedback: "OFF"}
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "OFF", power_state: "OFF"}
+    within: 1
+
+  - name: operator powers on the 12 V
+    note: Normally-off branch - the 12 V are enabled only by POWER_ON.
+    command: POWER_ON
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: ARM
+    command: ARM
+    expect: {safety_state: TELEOPERATED}
+
+  - name: pilot lost
+    note: failsafe_pilot, so DISARMED (transition 7b). The 12 V stay on.
+    set: {health: [NUCLEO, NAV, AUTONOMY, STATION]}
+    hold: 3
+    expect: {safety_state: DISARMED, power_enable: "ON"}
+
+  - name: pilot back
+    note: ROS-28 - the returning signal does not re-arm the vehicle.
+    set: {health: [NUCLEO, PILOT, NAV, AUTONOMY, STATION]}
+    hold: 3
+    expect: {safety_state: DISARMED, power_enable: "ON"}
+
+  - name: new ARM
+    command: ARM
+    expect: {safety_state: TELEOPERATED}

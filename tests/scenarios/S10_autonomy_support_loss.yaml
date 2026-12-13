@@ -1,0 +1,95 @@
+# S10 - Loss of the autonomy support: executor and station
+# Expectations come from FSM sections 3 and 4.2 and FMEA ROS-28, never from running the model.
+
+id: S10
+title: Loss of the autonomy support - executor and station
+origin: [FMEA ROS-28, FMEA AUT-02, FMEA AUT-03, FSM 3, FSM 4.2]
+description: >
+  The autonomous executor stops answering during a task. The vehicle goes to
+  DISARMED (neutral thrust), not to manual driving; when the executor comes
+  back nothing restarts by itself and the autonomy cannot be restarted
+  without re-arming. The loss of the station (backend heartbeat, STATION bit)
+  takes the same transition 14; during manual driving the same loss does not
+  change the mode, but the autonomy cannot start and the pilot can arm.
+
+steps:
+  - name: start-up with full health
+    set: {health: [NUCLEO, PILOT, NAV, AUTONOMY, STATION], leak: false, power_feedback: "OFF"}
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "OFF", power_state: "OFF"}
+    within: 1
+
+  - name: operator powers on the 12 V
+    note: Normally-off branch - the 12 V are enabled only by POWER_ON.
+    command: POWER_ON
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: ARM
+    command: ARM
+    expect: {safety_state: TELEOPERATED}
+
+  - name: start the autonomous task
+    command: AUTONOMY
+    hold: 2
+    expect: {safety_state: AUTONOMOUS}
+
+  - name: autonomous executor lost
+    note: failsafe_autonomy, so DISARMED (transition 14). The 12 V stay on.
+    set: {health: [NUCLEO, PILOT, NAV, STATION]}
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "ON"}
+
+  - name: executor back
+    note: ROS-28 - the returning signal does not re-arm the vehicle.
+    set: {health: [NUCLEO, PILOT, NAV, AUTONOMY, STATION]}
+    hold: 2
+    expect: {safety_state: DISARMED}
+
+  - name: autonomy request while disarmed
+    note: AUTONOMY is accepted only from TELEOPERATED.
+    command: AUTONOMY
+    expect: {safety_state: DISARMED}
+
+  - name: new ARM
+    command: ARM
+    expect: {safety_state: TELEOPERATED}
+
+  - name: new autonomous task
+    command: AUTONOMY
+    expect: {safety_state: AUTONOMOUS}
+
+  - name: station lost during the task
+    note: failsafe_station, so DISARMED (transition 14). The 12 V stay on.
+    set: {health: [NUCLEO, PILOT, NAV, AUTONOMY]}
+    hold: 3
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: station back
+    note: ROS-28 - the returning signal does not re-arm the vehicle.
+    set: {health: [NUCLEO, PILOT, NAV, AUTONOMY, STATION]}
+    hold: 3
+    expect: {safety_state: DISARMED, power_enable: "ON"}
+
+  - name: new ARM
+    command: ARM
+    expect: {safety_state: TELEOPERATED}
+
+  - name: station lost while driving
+    note: The station is not in the manual mask, so the mode does not change.
+    set: {health: [NUCLEO, PILOT, NAV, AUTONOMY]}
+    hold: 3
+    expect: {safety_state: TELEOPERATED, power_enable: "ON"}
+
+  - name: autonomy request without the station
+    note: ready_auto needs STATION (transition 11).
+    command: AUTONOMY
+    expect: {safety_state: TELEOPERATED}
+
+  - name: pilot disarms
+    command: DISARM
+    expect: {safety_state: DISARMED, power_enable: "ON"}
+
+  - name: ARM without the station
+    note: ARM needs the manual mask only (transition 8).
+    command: ARM
+    expect: {safety_state: TELEOPERATED}

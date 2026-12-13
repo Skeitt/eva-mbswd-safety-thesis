@@ -1,0 +1,45 @@
+# S03 - Leak confirmed after a restart
+# Expectations come from FSM sections 4.2 and 5.1, never from running the model.
+
+id: S03
+title: Leak confirmed after a restart
+origin: [FMEA EXT-07, FSM 4.2, FSM 5.1]
+description: >
+  The supervisor node restarts while the 12 V line is still on and water is
+  already in the enclosure. On the vehicle the health word and the power board
+  status arrive within 100 ms, while a leak is confirmed only after 5 WET
+  readings at 5 Hz (TH-U14, about 1 s), so the model first sees a dry vehicle:
+  the Safety reaches DISARMED and the Power adopts the line on without
+  switching it off. When the leak is confirmed the Safety enters
+  EMERGENCY, the run permissive becomes STOP and the 12 V are switched off.
+  Every POWER_ON and ARM is then blocked while the enclosure is wet. Accepted
+  residual risk: for about TH-U14
+  after a restart the 12 V stay on and an ARM is accepted. A leak already known
+  at the first sample is covered in MIL by the acceptance goal leak_at_restart.
+
+steps:
+  - name: restart with the line on, leak not confirmed yet
+    note: >
+      Power INIT adopts the line on once the Safety gives ALLOW (INIT to ON
+      priority 3); the line is never switched off (FSM 5.1).
+    set: {health: [NUCLEO, PILOT, NAV, AUTONOMY, STATION], leak: false, power_feedback: "ON"}
+    hold: 3
+    within: 1
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: leak confirmed
+    note: >
+      Leak gives EMERGENCY from any mode (FSM 4.2); the permissive STOP takes
+      the Power from ON to OFF in the same sample (P2).
+    set: {leak: true}
+    hold: 2
+    expect: {safety_state: EMERGENCY, power_enable: "OFF", power_state: "OFF"}
+
+  - name: POWER_ON
+    note: No run permissive in EMERGENCY, so power-on is blocked (FSM 5.1).
+    command: POWER_ON
+    expect: {safety_state: EMERGENCY, power_enable: "OFF", power_state: "OFF"}
+
+  - name: ARM
+    command: ARM
+    expect: {safety_state: EMERGENCY, power_enable: "OFF"}

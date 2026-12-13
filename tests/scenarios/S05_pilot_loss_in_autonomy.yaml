@@ -1,0 +1,66 @@
+# S05 - Joystick lost during an autonomous task
+# Expectations come from FSM sections 3 and 4.2, never from running the model.
+
+id: S05
+title: Joystick lost during an autonomous task
+origin: [FSM 3, FSM 4.2, FMEA AUT-02]
+description: >
+  The joystick (PILOT bit) drops while the autonomous task runs and the
+  station (NEXUS backend) is still connected. The task does not need the pilot, so the
+  vehicle stays AUTONOMOUS and the 12 V stay on. TAKEOVER is ignored until the pilot is back; then the pilot
+  takes control. If the executor is lost while the pilot is still missing,
+  the vehicle goes to DISARMED (neutral thrust).
+
+steps:
+  - name: start-up with full health
+    set: {health: [NUCLEO, PILOT, NAV, AUTONOMY, STATION], leak: false, power_feedback: "OFF"}
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "OFF", power_state: "OFF"}
+    within: 1
+
+  - name: operator powers on the 12 V
+    note: Normally-off branch - the 12 V are enabled only by POWER_ON.
+    command: POWER_ON
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: ARM
+    command: ARM
+    expect: {safety_state: TELEOPERATED}
+
+  - name: start the autonomous task
+    command: AUTONOMY
+    hold: 2
+    expect: {safety_state: AUTONOMOUS}
+
+  - name: joystick lost
+    note: AUTONOMOUS does not need PILOT, only STATION; the task goes on with the 12 V on.
+    set: {health: [NUCLEO, NAV, AUTONOMY, STATION]}
+    hold: 3
+    expect: {safety_state: AUTONOMOUS, power_enable: "ON", power_state: "ON"}
+
+  - name: TAKEOVER without the pilot
+    note: TAKEOVER needs ready_manual; without the pilot it is ignored.
+    command: TAKEOVER
+    expect: {safety_state: AUTONOMOUS}
+
+  - name: pilot back
+    set: {health: [NUCLEO, PILOT, NAV, AUTONOMY, STATION]}
+    expect: {safety_state: AUTONOMOUS}
+
+  - name: pilot takes control back
+    command: TAKEOVER
+    expect: {safety_state: TELEOPERATED}
+
+  - name: new autonomous task
+    command: AUTONOMY
+    expect: {safety_state: AUTONOMOUS}
+
+  - name: joystick lost again
+    set: {health: [NUCLEO, NAV, AUTONOMY, STATION]}
+    expect: {safety_state: AUTONOMOUS}
+
+  - name: executor lost while the pilot is missing
+    note: failsafe_autonomy - DISARMED (neutral thrust); the 12 V stay on.
+    set: {health: [NUCLEO, NAV, STATION]}
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "ON"}

@@ -1,0 +1,50 @@
+# S09 - Autonomy cycle
+# Expectations come from FSM sections 2 and 4.2, never from running the model.
+
+id: S09
+title: Autonomy cycle
+origin: [FSM 2, FSM 4.2]
+description: >
+  Nominal cycle of an autonomous task: from manual driving the autonomy is
+  started, the pilot takes control back with TAKEOVER without going through
+  neutral, may restart the autonomy and finally disarms. DISARM leaves the
+  12 V on.
+
+steps:
+  - name: start-up with full health
+    set: {health: [NUCLEO, PILOT, NAV, AUTONOMY, STATION], leak: false, power_feedback: "OFF"}
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "OFF", power_state: "OFF"}
+    within: 1
+
+  - name: operator powers on the 12 V
+    note: Normally-off branch - the 12 V are enabled only by POWER_ON.
+    command: POWER_ON
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: ARM
+    command: ARM
+    expect: {safety_state: TELEOPERATED}
+
+  - name: start the autonomous task
+    note: Transition 11, requires ready_auto (core, NAV, AUTONOMY, STATION).
+    command: AUTONOMY
+    hold: 3
+    expect: {safety_state: AUTONOMOUS, power_enable: "ON"}
+
+  - name: pilot takes control back
+    note: Transitions 13 and 9 (MANUAL entry); with NAV present, TELEOPERATED without going through DISARMED.
+    command: TAKEOVER
+    hold: 2
+    expect: {safety_state: TELEOPERATED}
+
+  - name: new autonomous task
+    command: AUTONOMY
+    hold: 2
+    expect: {safety_state: AUTONOMOUS}
+
+  - name: pilot disarms
+    note: Intended exit from ARMED (transition 7). The 12 V stay on (FSM 2).
+    command: DISARM
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}

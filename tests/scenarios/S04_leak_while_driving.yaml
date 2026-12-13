@@ -1,0 +1,93 @@
+# S04 - Leak while driving, then restart
+# Reference example of the schema (see README.md in this folder).
+# Expectations come from FSM sections 4-6 and the FMEA, never from running the model.
+
+id: S04
+title: Leak while driving, then restart
+origin: [FMEA EXT-07, FMEA ROS-28, FSM 4.2, FSM 5.1, FSM 6]
+description: >
+  The ROV is driven manually and water is detected in the enclosure. The
+  supervisor must enter EMERGENCY and cut the 12 V in the same sample, ignore
+  every command while the enclosure is wet (DISARM and TAKEOVER included),
+  stay in EMERGENCY after it dries, and restart only through RESET, POWER_ON
+  and a new ARM. A leak in autonomy takes the same transition 5 of the NORMAL
+  container, so it is covered here too
+  (docs/SCENARIOS.md).
+
+steps:
+  # --- Black-box prefix: start-up, POWER_ON, ARM -----------------------------
+  - name: start-up with full health
+    note: >
+      First sample of the node: Safety INIT and Power INIT, command NONE, line
+      not written. On the next sample INIT goes to DISARMED because the word is
+      valid and the core is present, and the Power Manager takes the line
+      reported off: OFF (normally-off branch).
+    set: {health: [NUCLEO, PILOT, NAV, AUTONOMY, STATION], leak: false, power_feedback: "OFF"}
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "OFF", power_state: "OFF"}
+    within: 1
+
+  - name: operator powers on the 12 V
+    note: Normally-off branch - the 12 V are enabled only by POWER_ON.
+    command: POWER_ON
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: arm the vehicle
+    note: Manual health and 12 V on (seen by the Safety Supervisor one sample late).
+    command: ARM
+    expect: {safety_state: TELEOPERATED}
+
+  # --- Fault ----------------------------------------------------------------
+  - name: leak detected
+    note: FSM 6, first row - EMERGENCY and 12 V cut in the same sample (properties P1, P2).
+    set: {leak: true}
+    hold: 3
+    expect: {safety_state: EMERGENCY, power_enable: "OFF", power_state: "OFF"}
+
+  - name: ARM while wet
+    note: No re-arming from EMERGENCY (P3, P4).
+    command: ARM
+    expect: {safety_state: EMERGENCY, power_enable: "OFF"}
+
+  - name: RESET while wet
+    note: RESET is accepted only without leak (FSM 4.2, transition 16).
+    command: RESET
+    expect: {safety_state: EMERGENCY, power_enable: "OFF"}
+
+  - name: POWER_ON while wet
+    note: No run permissive in EMERGENCY, so power-on is blocked (FSM 5.1 transition 5).
+    command: POWER_ON
+    expect: {safety_state: EMERGENCY, power_enable: "OFF", power_state: "OFF"}
+
+  - name: DISARM while wet
+    note: DISARM is handled only in ARMED; it has no effect in EMERGENCY.
+    command: DISARM
+    expect: {safety_state: EMERGENCY, power_enable: "OFF"}
+
+  - name: TAKEOVER while wet
+    note: TAKEOVER is handled only in AUTONOMOUS; it has no effect in EMERGENCY.
+    command: TAKEOVER
+    expect: {safety_state: EMERGENCY, power_enable: "OFF"}
+
+  # --- Recovery ---------------------------------------------------------------
+  - name: enclosure dry again
+    note: EMERGENCY is latched, there is no automatic exit.
+    set: {leak: false}
+    hold: 3
+    expect: {safety_state: EMERGENCY, power_enable: "OFF"}
+
+  - name: RESET when dry
+    note: Back to DISARMED, but the 12 V stay off until the operator command.
+    command: RESET
+    expect: {safety_state: DISARMED, power_enable: "OFF", power_state: "OFF"}
+
+  - name: power on the 12 V
+    command: POWER_ON
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: re-arm
+    note: >
+      Sent one sample after POWER_ON, when the Safety Supervisor already sees
+      power_state = ON through the composition delay (FSM 6).
+    command: ARM
+    expect: {safety_state: TELEOPERATED, power_enable: "ON"}

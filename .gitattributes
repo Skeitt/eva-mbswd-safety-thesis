@@ -1,0 +1,21 @@
+* text=auto
+*.md text eol=lf
+*.py text eol=lf
+*.csv text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.m text eol=lf
+*.json text eol=lf
+*.svg text eol=lf
+.gitignore text eol=lf
+.gitattributes text eol=lf
+
+# Workbook Excel e modelli Simulink sono file binari.
+*.xlsx binary
+*.slx binary
+
+# Registrazioni ROS 2 (rosbag MCAP).
+*.mcap binary
+
+# Rosbag compresse con zstd (GitHub rifiuta file oltre 100 MB).
+*.zst binary

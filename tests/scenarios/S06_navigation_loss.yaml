@@ -1,0 +1,44 @@
+# S06 - Navigation loss and recovery
+# Expectations come from FSM sections 4.2 and 4.3, never from running the model.
+
+id: S06
+title: Navigation loss and recovery
+origin: [FSM 4.2, FSM 4.3]
+description: >
+  Navigation (IMU, barometer or state estimate) is lost during manual
+  driving. The pilot keeps control in DEGRADED, without assistances and
+  without autonomy; when navigation returns the vehicle goes back to
+  TELEOPERATED by itself (assistances are re-enabled manually).
+
+steps:
+  - name: start-up with full health
+    set: {health: [NUCLEO, PILOT, NAV, AUTONOMY, STATION], leak: false, power_feedback: "OFF"}
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "OFF", power_state: "OFF"}
+    within: 1
+
+  - name: operator powers on the 12 V
+    note: Normally-off branch - the 12 V are enabled only by POWER_ON.
+    command: POWER_ON
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: ARM
+    command: ARM
+    expect: {safety_state: TELEOPERATED}
+
+  - name: navigation lost
+    note: Transition 10. The 12 V stay on and the pilot still drives.
+    set: {health: [NUCLEO, PILOT, AUTONOMY, STATION]}
+    hold: 3
+    expect: {safety_state: DEGRADED, power_enable: "ON"}
+
+  - name: autonomy request without navigation
+    note: AUTONOMY is accepted only from TELEOPERATED with ready_auto, which needs NAV.
+    command: AUTONOMY
+    expect: {safety_state: DEGRADED}
+
+  - name: navigation recovered
+    note: Transition 12, automatic return.
+    set: {health: [NUCLEO, PILOT, NAV, AUTONOMY, STATION]}
+    hold: 2
+    expect: {safety_state: TELEOPERATED, power_enable: "ON"}

@@ -1,0 +1,63 @@
+# S01 - Nominal start-up procedure
+# Expectations come from FSM sections 4.2 and 5.1, never from running the model.
+
+id: S01
+title: Nominal start-up procedure
+origin: [FSM 4.2, FSM 5.1, FSM 6]
+description: >
+  Operator start-up procedure with the normally-off 12 V branch. The
+  supervisor starts before any health evidence is available and stays in INIT
+  until the core (NUCLEO) is present, then moves to DISARMED. The
+  Power Manager waits in INIT while the Safety Supervisor is in INIT, then
+  takes the line reported off by the power node (cold boot) and goes to OFF. The 12 V stay off until the operator sends POWER_ON. ARM is refused while the
+  12 V are off and while the pilot is missing, and accepted once both are
+  available.
+
+steps:
+  - name: start-up with health word 0
+    note: >
+      No valid evidence yet (word 0). Safety INIT gives the permissive WAIT,
+      so the Power Manager stays in INIT: no decision, command NONE, the line is not written. The power node reports the line off (cold boot).
+    set: {health: [], leak: false, power_feedback: "OFF"}
+    hold: 3
+    expect: {safety_state: INIT, power_enable: "NONE", power_state: "INIT"}
+
+  - name: core and pilot become available
+    note: >
+      Valid word and core present, so DISARMED in the same sample (FSM 4.2,
+      transition 4). The permissive becomes ALLOW and the Power Manager takes
+      the reported line: INIT to OFF in the same sample.
+    set: {health: [NUCLEO, PILOT]}
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "OFF", power_state: "OFF"}
+
+  - name: ARM with the 12 V off
+    note: Arming requires power_state = ON (transition 8).
+    command: ARM
+    expect: {safety_state: DISARMED, power_enable: "OFF"}
+
+  - name: pilot lost, navigation available
+    set: {health: [NUCLEO, NAV]}
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "OFF"}
+
+  - name: operator powers on the 12 V
+    note: OFF to ON with POWER_ON (FSM 5.1, transition 5).
+    command: POWER_ON
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: ARM without pilot
+    note: PILOT is missing, so the manual mask is not complete (transition 8).
+    command: ARM
+    expect: {safety_state: DISARMED}
+
+  - name: pilot back
+    note: Health alone never arms the vehicle.
+    set: {health: [NUCLEO, PILOT, NAV]}
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "ON"}
+
+  - name: ARM with manual health, navigation and 12 V on
+    note: With NAV present, entering ARMED leads to TELEOPERATED (transition 9).
+    command: ARM
+    expect: {safety_state: TELEOPERATED, power_enable: "ON", power_state: "ON"}

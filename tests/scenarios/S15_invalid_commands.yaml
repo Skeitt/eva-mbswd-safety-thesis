@@ -1,0 +1,91 @@
+# S15 - Invalid or out-of-state commands
+# Expectations come from FSM section 2 (operator_cmd table), never from running the model.
+
+id: S15
+title: Invalid or out-of-state commands
+origin: [FMEA ROS-37, FMEA ROS-45, FSM 2]
+description: >
+  Undefined commands, or commands not handled in the current state, are
+  ignored: no state change and no effect on the 12 V. A command is consumed,
+  it is never queued. operator_cmd is an enumeration of the model (OperatorCmd),
+  so an undefined code never reaches it: the wrapper rejects the request
+  (FSM 2, contract of the wrapper) and the model sees no command. The MIL,
+  SIL and PIL runners apply the same rule; at ROS 2 level the wrapper itself
+  is tested.
+
+steps:
+  - name: start-up with full health
+    set: {health: [NUCLEO, PILOT, NAV, AUTONOMY, STATION], leak: false, power_feedback: "OFF"}
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "OFF", power_state: "OFF"}
+    within: 1
+
+  - name: operator powers on the 12 V
+    note: Normally-off branch - the 12 V are enabled only by POWER_ON.
+    command: POWER_ON
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  # --- From DISARMED ----------------------------------------------------------
+  - name: undefined command in DISARMED
+    command: 255
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: AUTONOMY from DISARMED
+    command: AUTONOMY
+    expect: {safety_state: DISARMED}
+
+  - name: RESET from DISARMED
+    note: RESET is handled only in EMERGENCY.
+    command: RESET
+    expect: {safety_state: DISARMED}
+
+  - name: TAKEOVER from DISARMED
+    command: TAKEOVER
+    expect: {safety_state: DISARMED}
+
+  - name: POWER_ON with the 12 V already on
+    command: POWER_ON
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: ARM
+    note: An ignored command is not queued, so the vehicle arms only now.
+    command: ARM
+    expect: {safety_state: TELEOPERATED}
+
+  # --- From TELEOPERATED ------------------------------------------------------
+  - name: undefined command in TELEOPERATED
+    command: 255
+    hold: 2
+    expect: {safety_state: TELEOPERATED, power_enable: "ON"}
+
+  - name: TAKEOVER in TELEOPERATED
+    note: TAKEOVER is handled only in AUTONOMOUS.
+    command: TAKEOVER
+    expect: {safety_state: TELEOPERATED}
+
+  - name: ARM in TELEOPERATED
+    command: ARM
+    expect: {safety_state: TELEOPERATED}
+
+  - name: RESET in TELEOPERATED
+    command: RESET
+    expect: {safety_state: TELEOPERATED}
+
+  # --- From AUTONOMOUS --------------------------------------------------------
+  - name: start the autonomous task
+    command: AUTONOMY
+    expect: {safety_state: AUTONOMOUS}
+
+  - name: ARM in AUTONOMOUS
+    command: ARM
+    expect: {safety_state: AUTONOMOUS}
+
+  - name: AUTONOMY repeated
+    command: AUTONOMY
+    expect: {safety_state: AUTONOMOUS}
+
+  - name: undefined command in AUTONOMOUS
+    command: 255
+    hold: 2
+    expect: {safety_state: AUTONOMOUS, power_enable: "ON", power_state: "ON"}

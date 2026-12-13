@@ -1,0 +1,58 @@
+# S13 - Operator power-off
+# Expectations come from FSM sections 5.1 and 6, never from running the model.
+
+id: S13
+title: Operator power-off
+origin: [FSM 2, FSM 5.1, FSM 6]
+description: >
+  The supervisor node restarts while the 12 V line is on (power_feedback ON):
+  the Power Manager adopts the line from INIT without switching off and
+  without a POWER_ON, while the Safety Supervisor starts disarmed. After
+  a new ARM the operator switches the 12 V off with POWER_OFF while driving.
+  The Power Manager switches off in the same sample and the Safety Supervisor
+  disarms on the next sample. Arming is refused until the operator powers on
+  again.
+
+steps:
+  - name: restart with full health and the line on
+    note: >
+      First sample: Safety INIT, Power INIT, command NONE (line not written). Next sample the
+      Safety reaches DISARMED (permissive ALLOW) and the Power Manager adopts
+      the line reported on: INIT to ON, no switch-off.
+    set: {health: [NUCLEO, PILOT, NAV, AUTONOMY, STATION], leak: false, power_feedback: "ON"}
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+    within: 1
+
+  - name: POWER_ON with the 12 V already on
+    note: Ignored in ON; the restart did not arm the vehicle.
+    command: POWER_ON
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: ARM
+    command: ARM
+    expect: {safety_state: TELEOPERATED}
+
+  - name: operator switches the 12 V off
+    note: Power ON to OFF (transition 4); the Safety Supervisor still sees ON for one sample.
+    command: POWER_OFF
+    expect: {safety_state: TELEOPERATED, power_enable: "OFF", power_state: "OFF"}
+
+  - name: Safety Supervisor disarms
+    note: Next sample, power_state is not ON, so DISARMED. The power node now reports the line off.
+    set: {power_feedback: "OFF"}
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "OFF", power_state: "OFF"}
+
+  - name: ARM with the 12 V off
+    command: ARM
+    expect: {safety_state: DISARMED}
+
+  - name: operator powers on
+    command: POWER_ON
+    set: {power_feedback: "ON"}
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: new ARM
+    command: ARM
+    expect: {safety_state: TELEOPERATED}

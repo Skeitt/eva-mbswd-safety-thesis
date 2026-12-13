@@ -1,0 +1,67 @@
+# S08 - Nucleo loss and stale word while driving
+# Expectations come from FSM sections 3 and 4.2, never from running the model.
+
+id: S08
+title: Nucleo loss and stale word while driving
+origin: [FSM 3, FSM 4.2, FSM 5.1]
+description: >
+  Lost evidence is not a measured event. The Nucleo is lost while
+  driving: the supervisor goes from ARMED to DISARMED and the 12 V stay on;
+  ARM is refused until the Nucleo is back, then the vehicle is armed again
+  without a new POWER_ON. Later the whole word is lost (the wrapper sets it to
+  0 when it is stale, for example a frozen health monitor or a stall of the
+  computer): again DISARMED with the 12 V on, never EMERGENCY.
+
+steps:
+  - name: start-up with full health
+    set: {health: [NUCLEO, PILOT, NAV, AUTONOMY, STATION], leak: false, power_feedback: "OFF"}
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "OFF", power_state: "OFF"}
+    within: 1
+
+  - name: operator powers on the 12 V
+    note: Normally-off branch - the 12 V are enabled only by POWER_ON.
+    command: POWER_ON
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: ARM
+    command: ARM
+    expect: {safety_state: TELEOPERATED}
+
+  - name: NUCLEO lost
+    note: >
+      From ARMED, the core lost goes to DISARMED (transition 7); the run
+      permissive is KEEP, so the 12 V stay on (the firmware of the Nucleo gives
+      the neutral, EXT-23).
+    set: {health: [PILOT, NAV, AUTONOMY, STATION]}
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: ARM without NUCLEO
+    note: ready_manual contains the core (transition 8).
+    command: ARM
+    expect: {safety_state: DISARMED, power_enable: "ON"}
+
+  - name: NUCLEO back
+    note: No automatic re-arming (ROS-28); the permissive returns to ALLOW.
+    set: {health: [NUCLEO, PILOT, NAV, AUTONOMY, STATION]}
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: ARM with NUCLEO
+    note: The 12 V never went off, so no POWER_ON is needed.
+    command: ARM
+    expect: {safety_state: TELEOPERATED, power_enable: "ON", power_state: "ON"}
+
+  - name: stale word
+    note: >
+      The wrapper gives 0 for a stale word. Every bit is lost: DISARMED with
+      the 12 V on, not EMERGENCY.
+    set: {health: []}
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: word back and ARM
+    set: {health: [NUCLEO, PILOT, NAV, AUTONOMY, STATION]}
+    command: ARM
+    expect: {safety_state: TELEOPERATED, power_enable: "ON", power_state: "ON"}

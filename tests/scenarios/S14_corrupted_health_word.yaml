@@ -1,0 +1,60 @@
+# S14 - Corrupted health word
+# Expectations come from FSM sections 3 and 4.2, never from running the model.
+
+id: S14
+title: Corrupted health word
+origin: [FSM 3, FSM 4.2]
+description: >
+  The health word arrives with undefined bits set (corrupted data or a wrong
+  monitor). The supervisor does not trust the word and treats it as 0x0000,
+  lost information: from ARMED it goes to DISARMED with the 12 V on;
+  ARM and POWER_ON are refused while the word is corrupted, and the vehicle can
+  be armed again once the word is valid.
+
+steps:
+  - name: start-up with full health
+    set: {health: [NUCLEO, PILOT, NAV, AUTONOMY, STATION], leak: false, power_feedback: "OFF"}
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "OFF", power_state: "OFF"}
+    within: 1
+
+  - name: operator powers on the 12 V
+    note: Normally-off branch - the 12 V are enabled only by POWER_ON.
+    command: POWER_ON
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: ARM
+    command: ARM
+    expect: {safety_state: TELEOPERATED}
+
+  - name: word with an undefined bit
+    note: >
+      Bit 5 set, so failsafe_word is active and no ready flag holds: DISARMED
+      (transition 7) with the run permissive KEEP, the 12 V stay on.
+    set: {health: [NUCLEO, PILOT, NAV, AUTONOMY, STATION, UNDEFINED_5]}
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: ARM with the word still corrupted
+    note: Every ready mask covers the undefined bits, so ARM is refused.
+    command: ARM
+    expect: {safety_state: DISARMED, power_enable: "ON"}
+
+  - name: operator switches the 12 V off
+    command: POWER_OFF
+    set: {power_feedback: "OFF"}
+    expect: {safety_state: DISARMED, power_enable: "OFF", power_state: "OFF"}
+
+  - name: POWER_ON with the word still corrupted
+    note: No core from a corrupted word, so switching on is refused.
+    command: POWER_ON
+    expect: {safety_state: DISARMED, power_enable: "OFF", power_state: "OFF"}
+
+  - name: word valid again, POWER_ON
+    set: {health: [NUCLEO, PILOT, NAV, AUTONOMY, STATION]}
+    command: POWER_ON
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: ARM with a valid word
+    command: ARM
+    expect: {safety_state: TELEOPERATED, power_enable: "ON", power_state: "ON"}

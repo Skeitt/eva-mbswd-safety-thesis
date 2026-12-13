@@ -1,0 +1,31 @@
+# Risultati e file generati: si rigenerano
+/artifacts/
+/build/
+/results/
+/tmp/
+
+# File generati da MATLAB e Simulink
+slprj/
+sldv_output/
+*.slxc
+*.asv
+*.slx.autosave
+*_SLT.xml
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Configurazioni locali
+.env
+.env.*
+!.env.example
+
+# Sistema operativo ed editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~

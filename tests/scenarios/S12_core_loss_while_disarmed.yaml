@@ -1,0 +1,84 @@
+# S12 - Core lost and host fault while disarmed with the 12 V on
+# Expectations come from FSM sections 3, 4.2 and 5.1, never from running the model.
+
+id: S12
+title: Core lost and host fault while disarmed with the 12 V on
+origin: [FSM 3, FSM 4.2, FSM 5.1]
+description: >
+  The vehicle is disarmed with the 12 V on. The Nucleo is lost: the supervisor
+  stays DISARMED and the 12 V stay on (lost evidence), but they cannot be
+  switched on again without the core: after POWER_OFF, POWER_ON is ignored
+  until the Nucleo is back. Then the host reports a measured fault: a certain
+  event, so EMERGENCY with the 12 V off, as for the leak; RESET is refused
+  while the fault is reported.
+
+steps:
+  - name: start-up with full health
+    set: {health: [NUCLEO, PILOT, NAV, AUTONOMY, STATION], leak: false, power_feedback: "OFF"}
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "OFF", power_state: "OFF"}
+    within: 1
+
+  - name: operator powers on the 12 V
+    command: POWER_ON
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: NUCLEO lost while disarmed
+    note: >
+      DISARMED has no core-loss transition (FSM 4.2); the permissive is KEEP, so the 12 V stay on.
+    set: {health: [PILOT, NAV, AUTONOMY, STATION]}
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: operator switches the 12 V off
+    note: POWER_OFF acts with any permissive.
+    command: POWER_OFF
+    set: {power_feedback: "OFF"}
+    expect: {safety_state: DISARMED, power_enable: "OFF", power_state: "OFF"}
+
+  - name: POWER_ON without NUCLEO
+    note: Switching on needs the core (permissive KEEP).
+    command: POWER_ON
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "OFF", power_state: "OFF"}
+
+  - name: ARM without NUCLEO
+    note: ready_manual contains the core (transition 8).
+    command: ARM
+    expect: {safety_state: DISARMED, power_enable: "OFF"}
+
+  - name: NUCLEO back
+    note: The permissive returns to ALLOW but never switches on by itself.
+    set: {health: [NUCLEO, PILOT, NAV, AUTONOMY, STATION]}
+    hold: 2
+    expect: {safety_state: DISARMED, power_enable: "OFF", power_state: "OFF"}
+
+  - name: operator powers on the 12 V again
+    command: POWER_ON
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: host fault measured while disarmed
+    note: >
+      A measured host fault is a certain event: EMERGENCY from any state
+      and the 12 V off in the same sample.
+    set: {host_fault: true}
+    hold: 2
+    expect: {safety_state: EMERGENCY, power_enable: "OFF", power_state: "OFF"}
+
+  - name: RESET with the host fault still reported
+    note: RESET requires no measured event (transition 16).
+    command: RESET
+    expect: {safety_state: EMERGENCY, power_enable: "OFF"}
+
+  - name: host fault cleared and RESET
+    set: {host_fault: false}
+    command: RESET
+    expect: {safety_state: DISARMED, power_enable: "OFF", power_state: "OFF"}
+
+  - name: POWER_ON and ARM
+    command: POWER_ON
+    expect: {safety_state: DISARMED, power_enable: "ON", power_state: "ON"}
+
+  - name: ARM
+    command: ARM
+    expect: {safety_state: TELEOPERATED, power_enable: "ON", power_state: "ON"}
